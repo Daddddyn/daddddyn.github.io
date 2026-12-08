@@ -20,6 +20,12 @@ net.on('matched',m=>go('/g/'+m.id));net.on('challenge',m=>go('/g/'+m.id));
 net.on('resume',m=>{if(!location.pathname.startsWith('/g/'))go('/g/'+m.id)});
 net.on('error',m=>{if(!m.fatal)toast(m.msg)});
 net.on('user',()=>drawRail(location.pathname));
+const pill=h('div',{class:'netpill',role:'status','aria-live':'polite'},h('i'),h('span',null,''));document.body.append(pill);
+let pillT;net.on('conn',m=>{clearTimeout(pillT);if(m.ok){pill.lastChild.textContent='Back online';pillT=setTimeout(()=>pill.classList.remove('show'),1400)}else{pill.lastChild.textContent='Connection lost — reconnecting…';pill.classList.add('show')}});
+addEventListener('unhandledrejection',e=>console.warn('unhandled',e.reason));
 export function accountModal(){const u=net.user,body=h('div'),m=modal(body);
  body.append(h('h2',null,u.name),h('p',{class:'mu'},'Signed in with Google. Your ratings and games follow this account on any device.'),h('div',{class:'row'},h('a',{class:'btn','data-l':1,href:'/u/'+u.name,onclick:()=>m.close()},'My profile'),h('button',{onclick:async()=>{m.close();await net.logout()}},'Sign out')))}
-net.init().then(()=>resolve()).catch(e=>{main.append(h('div',{class:'card empty'},h('h2',null,'Can’t reach the server'),h('p',null,e.message)))});
+function boot(n=0){net.init().then(()=>resolve()).catch(e=>{main.innerHTML='';let left=Math.min(15,2+n*3);const msg=()=>`${e.message||'No response.'} Retrying in ${left}s.`;
+ const sub=h('p',{class:'mu'},msg()),box=h('div',{class:'fatal'},h('h2',null,'Can’t reach the server'),sub,h('button',{class:'pri',onclick:()=>{clearInterval(t);boot(n+1)}},'Try now'));main.append(box);
+ const t=setInterval(()=>{if(--left<=0){clearInterval(t);boot(n+1)}else sub.textContent=msg()},1000)})}
+boot();

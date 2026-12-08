@@ -4,7 +4,7 @@ import {store} from '../store.js';
 import {Board} from '../board.js';
 import {Engine,winPct,lineCp,fmtEval} from '../engine.js';
 import {moveSound} from '../sound.js';
-import {evalBar,evalSan} from '../components.js';
+import {evalBar,evalSan,keepInView} from '../components.js';
 import {go} from '../router.js';
 const C=window.Chess,O=window.Openings;
 const CL={best:['best','!!','Best move'],exc:['exc','!','Excellent'],good:['good','','Good'],inacc:['inacc','?!','Inaccuracy'],mist:['mist','?','Mistake'],blun:['blun','??','Blunder']};
@@ -39,7 +39,7 @@ export default async function mount(root,{gid}){
  function chain(node,c,force){let n=node,first=true;while(n){if(n.ply%2===1)c.append(h('span',{class:'nn'},Math.ceil(n.ply/2)+'.'));else if(first||force)c.append(h('span',{class:'nn'},n.ply/2+'…'));
    c.append(span(n));first=false;force=false;const sibs=n.parent.children;if(n===sibs[0]&&sibs.length>1){for(let i=1;i<sibs.length;i++){const v=h('div',{class:'var'});v.append('(');chain(sibs[i],v,true);v.append(')');c.append(v)}force=true}n=n.children[0]}}
  function drawML(){mlEl.innerHTML='';if(root0.children[0])chain(root0.children[0],mlEl,false);else mlEl.append(h('div',{class:'mu'},'Make moves on the board, or load a game.'));
-  const on=mlEl.querySelector('.on');if(on)on.scrollIntoView({block:'nearest'});
+  keepInView(mlEl,mlEl.querySelector('.on'));
   const path=[];for(let n=cur;n&&n.san;n=n.parent)path.unshift(n.san);const nm=O.nameFor(path);openEl.textContent=nm||(path.length?'':'Starting position');
   hdr.textContent=tags.White?`${tags.White} vs ${tags.Black}${tags.Result?' · '+tags.Result:''}${tags.TimeControl?' · '+tags.TimeControl:''}`:''}
  const pgnOut=()=>{const sans=main().slice(1).map(n=>n.san),t={...tags};if(!t.Event)t.Event='Tempo analysis';if(root0.st&&C.toFen(root0.st)!==C.START){t.SetUp='1';t.FEN=C.toFen(root0.st)}return C.makePgn(t,sans,t.Result||'*')};
@@ -74,7 +74,7 @@ export default async function mount(root,{gid}){
  function drawGraph(){graphHost.innerHTML='';const nodes=main().filter(n=>n.rv);if(nodes.length<2)return;const W=600,H=120,all=main(),step=W/Math.max(1,all.length-1);let d='';const pts=all.map((n,i)=>[i*step,H-(n.rv?winPct(n.rv.cp):50)/100*H]);
   d=pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ');const idx=all.indexOf(cur);
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('class','graph');svg.setAttribute('preserveAspectRatio','none');
-  svg.innerHTML=`<rect width="${W}" height="${H}" fill="#0c1a22"/><path d="${d} L${W},${H} L0,${H}Z" fill="rgba(233,240,238,.85)"/><line x1="0" x2="${W}" y1="${H/2}" y2="${H/2}" stroke="rgba(12,26,34,.5)"/>${idx>=0?`<line x1="${idx*step}" x2="${idx*step}" y1="0" y2="${H}" stroke="#e3b95d" stroke-width="2"/>`:''}`;
+  svg.innerHTML=`<rect width="${W}" height="${H}" fill="#24221f"/><path d="${d} L${W},${H} L0,${H}Z" fill="rgba(243,239,232,.85)"/><line x1="0" x2="${W}" y1="${H/2}" y2="${H/2}" stroke="rgba(12,26,34,.5)"/>${idx>=0?`<line x1="${idx*step}" x2="${idx*step}" y1="0" y2="${H}" stroke="#e9a23b" stroke-width="2"/>`:''}`;
   svg.onclick=e=>{const r=svg.getBoundingClientRect(),i=Math.round((e.clientX-r.left)/r.width*(all.length-1));to(all[Math.max(0,Math.min(all.length-1,i))],null,true)};graphHost.append(svg)}
  function importModal(){const ta=h('textarea',{placeholder:'Paste a PGN or a FEN…',style:{minHeight:'160px'}});const m=modal(h('div',null,h('h2',{style:{marginBottom:'12px'}},'Load a game or position'),ta,h('div',{class:'row',style:{marginTop:'12px'}},h('button',{class:'pri',onclick:()=>{const t=ta.value.trim();try{if(/^[\w\/]+ [wb] /.test(t)&&!t.includes('['))fresh(t);else loadPgn(t);m.close();board.update(cur.st,{instant:true});marks();drawML();analyseNow();explore();drawGraph();sumEl.innerHTML=''}catch(e){toast(e.message)}}},'Load'))))}
  const kd=e=>{if(/INPUT|TEXTAREA/.test(e.target.tagName))return;if(e.key==='ArrowLeft'&&cur.parent)to(cur.parent);else if(e.key==='ArrowRight'&&cur.children[0])to(cur.children[0]);else if(e.key==='ArrowUp')to(root0);else if(e.key==='ArrowDown')to(main().at(-1));else if(e.key==='f')board.setFlip(flipped=!flipped)};addEventListener('keydown',kd);

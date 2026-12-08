@@ -12,7 +12,11 @@ export class Board{
   this.sqEls=Array.from({length:64},(_,s)=>h('div',{class:'s'}));
   this.boardEl.append(this.sqs,this.pcl,this.svg);this.frame.append(this.boardEl);this.wrap.append(this.frame);host.append(this.wrap);
   this.layout();this.setCoords(store.coords);
-  const b=this.boardEl;b.addEventListener('pointerdown',e=>this.down(e));b.addEventListener('pointermove',e=>this.move(e));b.addEventListener('pointerup',e=>this.up(e));b.addEventListener('pointercancel',()=>this.cancelDrag());b.addEventListener('contextmenu',e=>e.preventDefault());
+  const b=this.boardEl;b.addEventListener('pointerdown',e=>this.down(e));b.addEventListener('pointermove',e=>this.move(e));b.addEventListener('pointerup',e=>this.up(e));
+  b.addEventListener('pointercancel',()=>this.cancelDrag());b.addEventListener('lostpointercapture',e=>{if(this.drag&&e.pointerId===this.drag.pid)this.cancelDrag()});b.addEventListener('contextmenu',e=>e.preventDefault());
+  // iOS Safari still scrolls/bounces the page under a finger on the board in some cases; the board is a play surface, never a scroll surface
+  const stop=e=>{if(e.cancelable)e.preventDefault()};b.addEventListener('touchstart',e=>{if(e.touches.length===1)stop(e)},{passive:false});b.addEventListener('touchmove',stop,{passive:false});
+  this._blur=()=>this.cancelDrag();addEventListener('blur',this._blur);
  }
  xy(sq){return this.flip?[7-(sq&7),7-(sq>>3)]:[sq&7,sq>>3]}
  tr(sq){const[x,y]=this.xy(sq);return`translate(${x*100}%,${y*100}%)`}
@@ -28,7 +32,7 @@ export class Board{
  setPieces(){for(const o of this.pcs.values())o.el.style.backgroundImage=`url(${pieceUrl(o.p)})`}
  mk(p,sq,fade){const el=h('div',{class:'pc'+(fade?' in':'')});el.style.backgroundImage=`url(${pieceUrl(p)})`;el.style.transform=this.tr(sq);this.pcl.append(el);return{el,p}}
  /** Set position. opts.move={f,t} lets pieces glide (and promotions reuse the pawn element). opts.instant skips animation. */
- update(st,opts={}){this.cancelDrag(true);const prev=this.st;this.st=st;const np=new Map();st.b.forEach((p,i)=>{if(p)np.set(i,p)});
+ update(st,opts={}){const dg=this.drag,keepDrag=dg&&!opts.instant&&st.b[dg.sq]===dg.o.p&&(!opts.move||(opts.move.f!==dg.sq&&opts.move.t!==dg.sq)),ksel=this.sel;if(dg&&!keepDrag)this.cancelDrag();const prev=this.st;this.st=st;const np=new Map();st.b.forEach((p,i)=>{if(p)np.set(i,p)});
   const old=this.pcs,keep=new Map(),free=[];
   for(const[sq,o]of old){if(np.get(sq)===o.p){keep.set(sq,o);np.delete(sq)}else free.push([sq,o])}
   const take=(pred)=>{const i=free.findIndex(pred);return i<0?null:free.splice(i,1)[0]};
@@ -40,6 +44,7 @@ export class Board{
   for(const[sq,o]of free){if(opts.instant)o.el.remove();else{o.el.classList.add('out');setTimeout(()=>o.el.remove(),260)}}
   if(opts.instant)for(const[sq,o]of keep){o.el.classList.add('noanim');o.el.style.transform=this.tr(sq)}
   this.pcs=keep;if(opts.instant)requestAnimationFrame(()=>keep.forEach(o=>o.el.classList.remove('noanim')));
+  if(keepDrag){this.drag=dg;this.select(ksel);return}
   this.sel=null;this.targets=new Map();this.paint()}
  clearSel(){this.sel=null;this.targets=new Map();this.paint()}
  select(sq){this.sel=sq;this.targets=new Map(this.o.legalFrom(sq).map(m=>[m.t,m.cap]));this.paint()}
@@ -48,17 +53,22 @@ export class Board{
   if(e.button!==0)return;this.user.length&&(this.user=[],this.drawShapes());if(this.promoEl)return;
   const sq=this.sqAt(e);if(sq<0||!this.st)return;const p=this.st.b[sq];
   if(this.sel!=null&&this.sel!==sq&&(this.targets.has(sq)||(this.o.free()&&(!p||this.o.canSelect(sq,p)===false)))){this.tryMove(this.sel,sq);return}
-  if(p&&this.o.canSelect(sq,p)){this.wasSel=this.sel===sq;this.select(sq);const o=this.pcs.get(sq);if(o){const r=this.boardEl.getBoundingClientRect();this.drag={sq,o,r,moved:false,x:e.clientX,y:e.clientY};try{this.boardEl.setPointerCapture(e.pointerId)}catch{}}}
+  if(p&&this.o.canSelect(sq,p)){this.wasSel=this.sel===sq;this.select(sq);const o=this.pcs.get(sq);if(o){this.drag={sq,o,moved:false,x:e.clientX,y:e.clientY,pid:e.pointerId,touch:e.pointerType!=='mouse'};try{this.boardEl.setPointerCapture(e.pointerId)}catch{}}}
   else this.clearSel()}
- move(e){const d=this.drag;if(!d)return;if(!d.moved&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<4)return;d.moved=true;d.o.el.classList.add('drag');const w=d.r.width/8;
-  d.o.el.style.transform=`translate(${e.clientX-d.r.left-w/2}px,${e.clientY-d.r.top-w/2}px)`;
+ move(e){const d=this.drag;if(!d||e.pointerId!==d.pid)return;if(e.cancelable)e.preventDefault();if(!d.moved&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<(d.touch?6:3))return;
+  if(!d.moved){d.moved=true;d.o.el.classList.add('drag');d.o.el.classList.toggle('touch',d.touch);document.documentElement.classList.add('dragging')}
+  // measure every frame: the page may have scrolled or resized since pickup, which is what pushed the piece off the cursor
+  const r=this.pcl.getBoundingClientRect(),w=r.width/8;
+  d.o.el.style.transform=`translate3d(${e.clientX-r.left-w/2}px,${e.clientY-r.top-w/2}px,0)`;
   const s=this.sqAt(e);if(s!==d.over){if(d.over!=null)this.sqEls[d.over].classList.remove('over');d.over=s;if(s>=0&&this.targets.has(s))this.sqEls[s].classList.add('over')}}
- up(e){if(e.button===2&&this.rc!=null){const s=this.sqAt(e);if(s>=0)this.shape(this.rc,s,e.shiftKey?'r':e.ctrlKey||e.altKey?'b':'g');this.rc=null;return}
+ up(e){if(this.drag&&e.pointerId!==this.drag.pid)return;if(e.button===2&&this.rc!=null){const s=this.sqAt(e);if(s>=0)this.shape(this.rc,s,e.shiftKey?'r':e.ctrlKey||e.altKey?'b':'g');this.rc=null;return}
   const d=this.drag;if(!d)return;this.drag=null;if(d.over!=null&&d.over>=0)this.sqEls[d.over].classList.remove('over');
-  const s=this.sqAt(e);d.o.el.classList.remove('drag');
+  const s=this.sqAt(e);d.o.el.classList.remove('drag','touch');document.documentElement.classList.remove('dragging');
+  if(d.moved){d.o.el.classList.add('noanim');requestAnimationFrame(()=>d.o.el.classList.remove('noanim'))}
   if(d.moved&&s>=0&&s!==d.sq&&(this.targets.has(s)||this.o.free())){if(!this.tryMove(d.sq,s))d.o.el.style.transform=this.tr(d.sq)}
   else{d.o.el.style.transform=this.tr(d.sq);if(!d.moved&&this.wasSel)this.clearSel()}}
- cancelDrag(silent){const d=this.drag;if(!d)return;this.drag=null;d.o.el.classList.remove('drag');if(!silent)d.o.el.style.transform=this.tr(d.sq)}
+ cancelDrag(){const d=this.drag;if(!d)return;this.drag=null;if(d.over!=null&&d.over>=0)this.sqEls[d.over].classList.remove('over');d.o.el.classList.remove('drag','touch');document.documentElement.classList.remove('dragging');
+  const sq=[...this.pcs].find(([,o])=>o===d.o);d.o.el.style.transform=this.tr(sq?sq[0]:d.sq)}
  tryMove(f,t){const p=this.st.b[f],ms=this.o.legalFrom(f).filter(m=>m.t===t),promo=p&&p.toUpperCase()==='P'&&((t>>3)===0||(t>>3)===7)&&(ms.some(m=>m.promo)||(!ms.length&&this.o.free()));
   if(promo){if(store.autoq)return this.fin(f,t,'q');this.promo(f,t,p<'a');return true}
   return this.fin(f,t,null)}
@@ -76,7 +86,7 @@ export class Board{
    const[x2,y2]=c(s.b),dx=x2-x1,dy=y2-y1,L=Math.hypot(dx,dy),ux=dx/L,uy=dy/L,hl=.34,sx=x1+ux*.22,sy=y1+uy*.22,ex=x2-ux*(hl+.08),ey=y2-uy*(hl+.08),px=-uy,py=ux,w=s.w||.1;
    o+=`<g opacity="${s.o||.85}"><line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="${col}" stroke-width="${w}" stroke-linecap="round"/><polygon points="${x2-ux*.08},${y2-uy*.08} ${ex+px*.19},${ey+py*.19} ${ex-px*.19},${ey-py*.19}" fill="${col}"/></g>`}
   this.svg.innerHTML=o}
- destroy(){this.wrap.remove()}
+ destroy(){this.cancelDrag();removeEventListener('blur',this._blur);this.wrap.remove()}
 }
 /* tiny static board for lists */
 export function miniBoard(fen){const C=window.Chess,st=C.fromFen(fen),b=h('div',{class:'b'});st.b.forEach((p,i)=>{const e=h('i',{class:((i>>3)+(i&7))%2?'d':'l'});if(p)e.style.backgroundImage=`url(${pieceUrl(p)})`;b.append(e)});return b}

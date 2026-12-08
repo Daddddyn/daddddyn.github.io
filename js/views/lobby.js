@@ -31,6 +31,6 @@ export default function mount(root){
   const l=await net.api('/api/live');live.innerHTML='';live.style.marginTop=l.games.length?'16px':'0';l.games.slice(0,2).forEach(g=>live.append(h('a',{href:'/g/'+g.id,'data-l':1},miniBoard(g.fen),h('div',{class:'sm',style:{marginTop:'6px',fontWeight:700}},g.w+' · '+g.b),h('div',{class:'sm mu'},tcLabel(g.tc)+' · '+g.rw+' / '+g.rb))));
   const u=net.user;if(u){ratings.innerHTML='';ratings.append(h('div',{class:'rt'},['bullet','blitz','rapid','classical'].map(c=>h('div',null,h('b',{class:'num'},u.ratings[c].r+(u.ratings[c].n<20?'?':'')),h('span',null,c+' · '+u.ratings[c].n)))))}}catch{}}
  refresh();const iv=setInterval(refresh,8000);
- offs.push(net.on('queue',m=>{const e=document.getElementById('qinfo');if(e&&seeking)e.textContent=`${tcLabel(seeking)} · ${seeking.rated?'rated':'casual'} · ${m.waited}s · rating window ±${m.range}`}),net.on('queue_off',()=>{seeking=null;drawLeft()}),net.on('user',refresh));
+ offs.push(net.on('queue',m=>{const e=document.getElementById('qinfo');if(e&&seeking)e.textContent=`${tcLabel(seeking)} · ${seeking.rated?'rated':'casual'} · searching ${m.waited}s`}),net.on('queue_off',()=>{seeking=null;drawLeft()}),net.on('user',refresh));
  return()=>{dead=true;clearInterval(iv);offs.forEach(f=>f());hb.destroy();if(seeking)net.send({t:'unseek'})};
 }
